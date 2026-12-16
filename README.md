@@ -1,79 +1,91 @@
-# Cervix Image Segmentation using U-Net (Semi-Supervised, Pseudo-Labeling)
+# Cervix Ultrasound Image Segmentation (Semi-Supervised U-Net)
 
-A lightweight, end-to-end pipeline that segments cervix images into three
-classes — **Background (0)**, **Anterior Lip (1)**, **Posterior Lip (2)** —
-using a compact U-Net and a semi-supervised **pseudo-labeling** strategy.
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://your-streamlit-app-link.streamlit.app)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![TensorFlow](https://img.shields.io/badge/TensorFlow-Keras-FF6F00?logo=tensorflow&logoColor=white)](https://www.tensorflow.org/)
 
-## Why pseudo-labeling?
+A lightweight **U-Net** semantic segmentation system built in **TensorFlow/Keras** that segments cervical ultrasound scans into **Background**, **Anterior Lip**, and **Posterior Lip** regions. To overcome limited medical annotations, the project implements a **Semi-Supervised Learning (SSL)** pipeline using confidence-filtered **Pseudo-Labeling**, paired with an interactive **Streamlit** web application for live inference and evaluation.
 
-Only 50 of the 500 images are assumed to have ground-truth masks (as is
-common in medical imaging, where labeling is expensive). The pipeline:
+---
 
-1. Trains a U-Net on the 50 labeled images.
-2. Uses that model to predict masks for the 450 unlabeled images
-   (accepting only confident predictions as "pseudo-labels").
-3. Retrains a fresh U-Net on the full combined dataset
-   (50 true + accepted pseudo-labeled images) for a final, more robust model.
+## Live Demo
+- **Web App:** [Click here to try the live Streamlit Demo](https://your-streamlit-app-link.streamlit.app) 
 
-## Project structure
+![Streamlit Demo Preview](assets/demo_screenshot.png)
 
+---
+
+## Dataset
+This project uses the **FUGC 2025 Ultrasound Dataset (ISBI 2025)** from Kaggle.
+
+| Split | Images | Annotations | Purpose |
+| :--- | :---: | :---: | :--- |
+| **Train (Labeled)** | 50 | Pixel-level masks | Stage 1 supervised training (augmented to 200) |
+| **Train (Unlabeled)** | 450 | Unlabeled | Stage 2 pseudo-label generation |
+| **Validation** | 90 | Pixel-level masks | Checkpointing, Early Stopping, LR Scheduling |
+| **Test** | 300 | Pixel-level masks | Unbiased held-out evaluation |
+
+**Segmentation Classes:**
+- `0` — Background (Black)
+- `1` — Anterior Lip (Green)
+- `2` — Posterior Lip (Red)
+
+---
+
+## Key Features & Methodology
+- **Lightweight U-Net Architecture:** Custom 3-level encoder-decoder U-Net (`16 → 32 → 64 → 128` filters) with `GroupNormalization`, `Dropout`, and L2 regularization to prevent overfitting in the low-label regime.
+- **Class-Imbalance Handling:** Trained with a combined **Class-Weighted Cross-Entropy + Foreground-Focused Multi-Class Dice Loss** to prevent background collapse.
+- **Confidence-Based Pseudo-Labeling:**
+  1. **Stage 1:** Train U-Net on the 50 labeled images (augmented via flips and brightness/contrast jitter).
+  2. **Stage 2:** Generate softmax predictions on the 450 unlabeled images, filtering out low-confidence scans and applying pixel-wise confidence weights (`sample_weight`).
+  3. **Stage 3:** Retrain U-Net on the combined labeled + filtered pseudo-labeled dataset.
+- **Automated Training & Evaluation:** Includes `ModelCheckpoint`, `EarlyStopping`, `ReduceLROnPlateau`, and evaluation via **Pixel Accuracy**, **Per-Class IoU**, and **Mean IoU (mIoU)** with automated mask visualizations.
+- **Interactive Streamlit App:** Upload any cervical ultrasound image (and optional ground-truth mask) to inspect predicted masks, adjustable alpha overlays, confidence scores, and real-time IoU metrics.
+
+---
+
+## Sample Evaluation (Single Validation Scan)
+- **Pixel Accuracy:** `76.96%`
+- **Mean IoU (mIoU):** `51.07%`
+- **Anterior Lip IoU:** `45.65%`
+- **Posterior Lip IoU:** `33.54%`
+- **Average Prediction Confidence:** `93.3%`
+
+---
+
+## Project Structure
+```text
+cervix_segmentation/
+├── assets/
+│   └── demo_screenshot.png
+├── outputs/
+│   ├── unet_final_semisupervised.keras
+│   └── visualizations/
+├── app.py                  # Streamlit web application
+├── config.py               # Paths & hyperparameters
+├── model.py                # Lightweight U-Net architecture
+├── train_pipeline.py       # 3-stage Semi-Supervised training & evaluation
+├── utils.py                # Data loading, IoU/Accuracy metrics, plotting
+├── requirements.txt
+└── README.md
 ```
-generate_dummy_data.py   # Creates a synthetic dataset (run this first)
-model.py                 # U-Net architecture (tf.keras, standard layers only)
-dataset.py                # Data loading / preprocessing utilities
-train.py                  # 3-step semi-supervised training pipeline
-evaluate.py                # Metrics + visualization on the test set
-requirements.txt
-```
 
-Generated at runtime:
+---
 
-```
-data/
-    labeled/images/    labeled/masks/     (50 pairs)
-    unlabeled/images/                     (450 images)
-    pseudo/images/     pseudo/masks/      (filled in by train.py, Step 2)
-    test/images/       test/masks/        (20 pairs, held out)
-models/
-    unet_stage1.h5           # trained on 50 labeled images
-    unet_stage2_final.h5     # trained on combined true+pseudo dataset
-outputs/
-    stage1_training_history.csv
-    stage2_training_history.csv
-    test_metrics.csv
-    evaluation_results.png
-```
+## Quick Start (Run Locally)
 
-## Setup
+1. **Clone the repository:**
+   ```bash
+   git clone [https://github.com/jkaniish/YOUR-REPO-NAME.git](https://github.com/jkaniish/YOUR-REPO-NAME.git)
+   cd YOUR-REPO-NAME
+   ```
 
-```bash
-pip install -r requirements.txt
-```
+2. **Install dependencies:**
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-## Usage
-
-```bash
-# 1. Generate the synthetic dummy dataset (128x128, 3 classes)
-python generate_dummy_data.py
-
-# 2. Run the full semi-supervised training pipeline
-#    (Step 1: train on labeled -> Step 2: pseudo-label -> Step 3: retrain)
-python train.py
-
-# 3. Evaluate the final model on the held-out test set
-python evaluate.py
-```
-
-## Notes
-
-- The synthetic dataset in `generate_dummy_data.py` mimics the target
-  structure (a cervix disk split into anterior/posterior halves) purely so
-  the pipeline is runnable out-of-the-box. Swap in real labeled/unlabeled
-  images (matching filenames between `images/` and `masks/` folders) to use
-  real data — no other code changes are required.
-- Pseudo-labels are only accepted if the model's average softmax confidence
-  on that image is at or above `PSEUDO_CONFIDENCE_THRESHOLD` (default 0.60)
-  in `train.py`, to avoid reinforcing low-quality predictions.
-- The U-Net (`model.py`) uses a small base filter count (16) to stay
-  lightweight and train quickly on CPU; increase `base_filters` in
-  `build_unet()` for higher capacity on larger/real datasets.
+3. **Run the Streamlit Web App (using the pre-trained model):**
+   ```bash
+   streamlit run app.py
+   ```
